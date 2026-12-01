@@ -316,7 +316,7 @@ ESCALATION: {理由を1文}
 
 ## Codex プロンプトテンプレート
 
-> **経路は CLI が既定**（`codex exec --ignore-user-config -s read-only -m gpt-6.1-sol -c 'model_reasoning_effort="xhigh"' -o {出力ファイル}`）。詳細は [`.claude/docs/ai-cli-execution-policy.md`](../../../docs/ai-cli-execution-policy.md) を参照。
+> **経路は CLI が既定**（`codex exec --ignore-user-config -s read-only -m gpt-6.2-sol -c 'model_reasoning_effort="xhigh"' -o {出力ファイル}`）。詳細は [`.claude/docs/ai-cli-execution-policy.md`](../../../docs/ai-cli-execution-policy.md) を参照。
 > CLI では強制分割は不要だが、観点ごとに独立した結論が欲しい場合は項目単位で切り出して並列実行してよい。
 > **⚠️ MCP 経路（CLI 不可時）では、13項目を1発でまとめて投げないこと。** 1リクエストは数分でタイムアウトする。
 > その場合は観点を1件ずつ（または1ファイル単位で）分割し、`mcp__codex__codex-reply` で順次投入すること（Claude Code が実行役の場合のツール名。それ以外の実行役は [ai-cli-execution/reference.md の「実行役ごとの読み替え」](../../ai-cli-execution/reference.md#実行役ごとの読み替え) に従う）。

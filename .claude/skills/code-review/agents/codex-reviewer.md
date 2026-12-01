@@ -44,7 +44,7 @@ sonnet
 command -v codex && codex --version
 ```
 
-- 出力あり → Step 1（CLI）へ
+- 出力あり → Step 1（CLI）へ。指定モデルが使える版かはバージョン文字列で決めない。起動で `model_not_in_accessible_catalog` が出たら、CLI が古いかアカウントで使えない（切り分けと扱い: [ai-cli-execution/reference.md](../../ai-cli-execution/reference.md) §5 Step 1）
 - 出力なし → セットアップ手順を案内し、MCP フォールバック（後述）へ
 
 ### Step 1: 出力先の用意と疎通確認（CLI）
@@ -75,11 +75,11 @@ Step 2の組立・grep手順を使い、ゴールを「ゴールは PONG とだ�
 
 ```bash
 REVIEW_DIR="{準備で表示された REVIEW_DIR}"
-codex exec --ignore-user-config -s read-only review -m gpt-6.1-sol -c 'model_reasoning_effort="xhigh"' -o "$REVIEW_DIR/diff-review.md" --base {ベースブランチ} < /dev/null > "$REVIEW_DIR/diff-review.log" 2>&1; echo "EXIT=$?"
-codex exec --ignore-user-config -s read-only review -m gpt-6.1-sol -c 'model_reasoning_effort="xhigh"' -o "$REVIEW_DIR/diff-review.md" --uncommitted < /dev/null > "$REVIEW_DIR/diff-review.log" 2>&1; echo "EXIT=$?"
+codex exec --ignore-user-config -s read-only review -m gpt-6.2-sol -c 'model_reasoning_effort="xhigh"' -o "$REVIEW_DIR/diff-review.md" --base {ベースブランチ} < /dev/null > "$REVIEW_DIR/diff-review.log" 2>&1; echo "EXIT=$?"
+codex exec --ignore-user-config -s read-only review -m gpt-6.2-sol -c 'model_reasoning_effort="xhigh"' -o "$REVIEW_DIR/diff-review.md" --uncommitted < /dev/null > "$REVIEW_DIR/diff-review.log" 2>&1; echo "EXIT=$?"
 ```
 
-`-m` / `-c` は `review` の後ろに置く（codex-cli 0.162.1 の `codex exec review --help` で `review` のオプションとして確認）。付けないとモデルと reasoning effort が受け手の設定に依存する。ネイティブ差分レビューはプロンプトを渡せないため、【モデル運用】【スコープ】のガード本文・チェックリスト・正本仕様も渡せない。これらが要るレビュー（code-review の Codex 視点を含む）は下記の `codex exec` を使う。
+`-m` / `-c` は `review` の後ろに置く（codex-cli 0.162.1 の `codex exec review --help` で `review` のオプションとして確認。0.172.0 の `--help` でも同じ（2026-12-01 確認。この版での `review` の実行は未確認））。付けないとモデルと reasoning effort が受け手の設定に依存する。ネイティブ差分レビューはプロンプトを渡せないため、【モデル運用】【スコープ】のガード本文・チェックリスト・正本仕様も渡せない。これらが要るレビュー（code-review の Codex 視点を含む）は下記の `codex exec` を使う。
 
 > ⚠️ **`review` は対象指定オプションと位置引数プロンプトを併用できない。** 実測で `exit 2`（`the argument '--uncommitted' cannot be used with '[PROMPT]'`）。
 > **観点を指定したいレビューは `review` ではなく下記の `codex exec` を使う。**
@@ -119,7 +119,7 @@ CODEX_TASK
 [ "$(grep -cFx '【スコープ】' "$codex_prompt_file")" -eq 1 ] &&
 ! grep -qF '{{CODEX_GUARD_BLOCKS}}' "$codex_prompt_file" || exit 1
 grep -nE '^【(モデル運用|スコープ)】$' "$codex_prompt_file" || exit 1
-codex exec --ignore-user-config -s read-only -m gpt-6.1-sol -c 'model_reasoning_effort="xhigh"' \
+codex exec --ignore-user-config -s read-only -m gpt-6.2-sol -c 'model_reasoning_effort="xhigh"' \
   -o "$REVIEW_DIR/review-{観点}.md" - < "$codex_prompt_file" > "$REVIEW_DIR/review-{観点}.log" 2>&1
 echo "EXIT=$?"
 ```

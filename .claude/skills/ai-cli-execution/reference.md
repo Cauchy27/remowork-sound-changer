@@ -162,7 +162,7 @@ npm install -g @openai/codex
 codex login
 ```
 
-`codex --version` でバージョンが出れば完了です。
+`codex --version` でバージョンが出たら、§5 Step 1 の疎通確認（指定モデルの `gpt-6.2-sol`）が通れば完了です。`gpt-6.2-sol` は codex-cli 0.162.1 では `model_not_in_accessible_catalog` で失敗し、0.172.0 で起動に成功しました（2026-12-01 実測）。古い版なら更新してください（Homebrew で入れた場合は `brew upgrade --cask codex`、npm で入れた場合は `npm install -g @openai/codex@latest`）。
 
 【このまま進める場合】
 Codex MCP（Tier 2）へフォールバックします。MCP はタイムアウトのためタスク分割が必要で、所要時間が伸びます。
@@ -315,7 +315,7 @@ command -v codex && codex --version
 
 Step 2の組立・grep・送信手順を使い、ゴールを「ゴールは PONG とだけ返すこと。」、タスク本文を空、出力先を `.tmp/ai-review/probe.md` / `probe.log`、プロンプトファイルを `.tmp/ai-review/probe-prompt.txt` に替えて1回実行する（疎通確認の出力は固定名。先頭の `REVIEW_DIR` の行は使わない。§3）。`.tmp/ai-review/` が無ければ先に `mkdir -p .tmp/ai-review` を実行する（§3）。疎通確認でも正本ブロックを省略しない。
 
-`EXIT=0` かつ出力ファイルに `PONG` → 疎通OK。失敗時は `probe.log` に理由が残る。
+`EXIT=0` かつ出力ファイルに `PONG` → 疎通OK。失敗時は `probe.log` に理由が残る。`probe.log` に `model_not_in_accessible_catalog` が出たら、指定モデルをこの環境で使えない。CLI が古い場合（`gpt-6.2-sol` は codex-cli 0.162.1 で失敗、0.172.0 で成功。2026-12-01 実測）と、アカウント・プランの利用条件による場合がある。別のモデルへ勝手に切り替えない。まず `codex --version` を見て、古ければ §4 の更新の案内をし、更新できたら疎通確認をやり直す。更新しても、または新しい版でも同じなら、アカウントの利用条件を確かめるよう案内する。解消しないときは理由を記録し、案内のうえで Tier 3 へ。
 
 ### Step 2: 観点付きレビュー（標準形）
 
@@ -349,7 +349,7 @@ CODEX_TASK
 [ "$(grep -cFx '【スコープ】' "$codex_prompt_file")" -eq 1 ] &&
 ! grep -qF '{{CODEX_GUARD_BLOCKS}}' "$codex_prompt_file" || exit 1
 grep -nE '^【(モデル運用|スコープ)】$' "$codex_prompt_file" || exit 1
-codex exec --ignore-user-config -s read-only -m gpt-6.1-sol -c 'model_reasoning_effort="xhigh"' \
+codex exec --ignore-user-config -s read-only -m gpt-6.2-sol -c 'model_reasoning_effort="xhigh"' \
   -o "$REVIEW_DIR/{名前}.md" - < "$codex_prompt_file" > "$REVIEW_DIR/{名前}.log" 2>&1
 echo "EXIT=$?"
 ```
@@ -358,6 +358,7 @@ echo "EXIT=$?"
 |------|------|
 | `--ignore-user-config` | 利用者の `$CODEX_HOME/config.toml`（既定 `~/.codex/config.toml`）を読まない。認証は `CODEX_HOME` のものを使う。実測（2026-10-26・codex-cli 0.162.1）: config.toml で有効にしていた MCP（ブラウザ操作・コンピュータ操作等）が外れた（`-s read-only` はシェルを縛るだけで MCP のツールには効かない）。残るもの: Web 検索・閲覧と、サブエージェントの起動。後者は依頼文に「あなたは起動された視点である。手順素材の『起動方法』節（CLI・MCP の起動）は実行せず、スキル・サブエージェントを起動しない（再委託しない）」を入れて抑える（上の標準形の【制約】。internal-structure-review Step 2 の Codex 例も同じ）。制約: 利用者の config.toml に依存する設定（独自の `model_provider` 等）がある環境では、その設定も外れる。モデルと effort は `-m`・`-c` で明示しているので設定ファイルは要らない。リポジトリ直下では信頼済みディレクトリの問題は起きなかった |
 | `-s read-only` | レビュー・調査は読み取りのみ。書き込みが必要な場合だけ `workspace-write` を明示的に選ぶ |
+| `-m gpt-6.2-sol -c 'model_reasoning_effort="xhigh"'` | 必ず明示する。この標準形は `--ignore-user-config` で利用者の config を読まないため、省くとモデルはほかの有効な設定や CLI の既定で決まる（値は未実測）。config を読む形でも、その既定（今の値と方針は [codex-prompt-guideline.md](../../docs/codex-prompt-guideline.md)「前提」）に頼らない。`gpt-6.2-sol` は codex-cli 0.162.1 では `model_not_in_accessible_catalog` で失敗し、0.172.0 で起動に成功した（2026-12-01 実測） |
 | `-o {ファイル}` | **正常終了時に最終メッセージだけ**を保存する。途中経過は残らない |
 | 組立済みプロンプト | 正本の原文をゴール直後へ挿入し、grepで両見出しが各1件・未展開記号が0件と確認してから送る。実装・修正依頼はさらに【レビュー粒度】を含める |
 | `- < "$codex_prompt_file"` | プロンプトをstdinへ渡す。この方式に `< /dev/null` は重ねない |
@@ -368,12 +369,12 @@ echo "EXIT=$?"
 
 ```bash
 REVIEW_DIR="{§3 で表示された REVIEW_DIR}"
-codex exec --ignore-user-config -s read-only review -m gpt-6.1-sol -c 'model_reasoning_effort="xhigh"' -o "$REVIEW_DIR/diff-review.md" --base main < /dev/null > "$REVIEW_DIR/diff-review.log" 2>&1; echo "EXIT=$?"
-codex exec --ignore-user-config -s read-only review -m gpt-6.1-sol -c 'model_reasoning_effort="xhigh"' -o "$REVIEW_DIR/diff-review.md" --uncommitted < /dev/null > "$REVIEW_DIR/diff-review.log" 2>&1; echo "EXIT=$?"
-codex exec --ignore-user-config -s read-only review -m gpt-6.1-sol -c 'model_reasoning_effort="xhigh"' -o "$REVIEW_DIR/diff-review.md" --commit {SHA} < /dev/null > "$REVIEW_DIR/diff-review.log" 2>&1; echo "EXIT=$?"
+codex exec --ignore-user-config -s read-only review -m gpt-6.2-sol -c 'model_reasoning_effort="xhigh"' -o "$REVIEW_DIR/diff-review.md" --base main < /dev/null > "$REVIEW_DIR/diff-review.log" 2>&1; echo "EXIT=$?"
+codex exec --ignore-user-config -s read-only review -m gpt-6.2-sol -c 'model_reasoning_effort="xhigh"' -o "$REVIEW_DIR/diff-review.md" --uncommitted < /dev/null > "$REVIEW_DIR/diff-review.log" 2>&1; echo "EXIT=$?"
+codex exec --ignore-user-config -s read-only review -m gpt-6.2-sol -c 'model_reasoning_effort="xhigh"' -o "$REVIEW_DIR/diff-review.md" --commit {SHA} < /dev/null > "$REVIEW_DIR/diff-review.log" 2>&1; echo "EXIT=$?"
 ```
 
-モデルと reasoning effort は Step 2 と同じく明示する（省略すると受け手の `~/.codex/config.toml` の値になる。`--ignore-user-config` 付きではその値も読まない）。`-m` / `-c` は `review` の後に置く（codex-cli 0.162.1 の `codex exec review --help` に両オプションがある。`-s` は `exec` のオプションなので `review` の前）。`--ignore-user-config`（効果と残るもの: Step 2 の表）は `exec`・`review` の両方の `--help` にあり、`review` の前後どちらに置いても効いた（2026-10-26 実測: 壊した config.toml を置いた `CODEX_HOME` で、付けない形だけが読み込みエラーになった）。本書は `-s` と並べて `review` の前に置く。
+モデルと reasoning effort は Step 2 と同じく明示する（理由は Step 2 の表の `-m` の行）。`-m` / `-c` は `review` の後に置く（codex-cli 0.162.1 の `codex exec review --help` に両オプションがある。0.172.0 の `--help` でも同じ（2026-12-01 確認。この版で `review` を実行したことはまだない）。`-s` は `exec` のオプションなので `review` の前）。`--ignore-user-config`（効果と残るもの: Step 2 の表）は `exec`・`review` の両方の `--help` にあり、`review` の前後どちらに置いても効いた（2026-10-26 実測: 壊した config.toml を置いた `CODEX_HOME` で、付けない形だけが読み込みエラーになった）。本書は `-s` と並べて `review` の前に置く。
 
 > ⚠️ **`review` は対象指定オプションと位置引数プロンプトを併用できない。** 実測で `exit 2` になる。
 >

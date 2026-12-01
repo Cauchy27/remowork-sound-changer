@@ -9,8 +9,8 @@ description: |
   全モード共通の横断ゲートとして本質ギャルレビュー（essence-gyaru-review）を網羅レビューの Round 1 先頭で実行する（単独発動は essence-gyaru-review 側に限る）。
 allowed-tools: Read, Bash, Glob, Grep
 execution_type: agent-teams
-version: 3.4.0
-updated: 2026-10-23
+version: 3.4.1
+updated: 2026-12-01
 ---
 
 # Code Review

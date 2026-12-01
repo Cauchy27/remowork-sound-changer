@@ -7,8 +7,8 @@ description: |
   レビューでの利用は code-review / internal-structure-review、エージェント定義の検証は agent-review からも参照される。
 allowed-tools: Read, Bash, Glob, Grep
 execution_type: standalone
-version: 1.1.12
-updated: 2026-10-26
+version: 1.1.13
+updated: 2026-12-01
 ---
 
 # Ai Cli Execution

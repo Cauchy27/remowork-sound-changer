@@ -41,7 +41,7 @@ Codex の実行経路は **CLI > MCP > 本エージェント** の順で、優�
 | 項目 | 値 |
 |------|-----|
 | ツール名 | OpenAI Codex（GPT-6 系） |
-| CLI | `codex exec`（headless・`--ignore-user-config -s read-only -m gpt-6.1-sol -c 'model_reasoning_effort="xhigh"' -o {出力ファイル}`。標準形の正本は [ai-cli-execution/reference.md](../../skills/ai-cli-execution/reference.md) §5 Step 2） |
+| CLI | `codex exec`（headless・`--ignore-user-config -s read-only -m gpt-6.2-sol -c 'model_reasoning_effort="xhigh"' -o {出力ファイル}`。標準形の正本は [ai-cli-execution/reference.md](../../skills/ai-cli-execution/reference.md) §5 Step 2） |
 | 操作スタイル | 非同期レビュー、サンドボックス実行、長期タスクの持続実行 |
 | 推奨モデル | 指定なし（親継承） |
 | カテゴリ | llm-personas |

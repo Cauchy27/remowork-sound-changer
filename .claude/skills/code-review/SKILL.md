@@ -9,8 +9,8 @@ description: |
   全モード共通の横断ゲートとして本質ギャルレビュー（essence-gyaru-review）を網羅レビューの Round 1 先頭で実行する（単独発動は essence-gyaru-review 側に限る）。
 allowed-tools: Read, Grep, Glob, Bash, Task, mcp__codex__codex, mcp__codex__codex-reply
 execution_type: agent-teams
-version: 3.4.0
-updated: 2026-10-11
+version: 3.4.1
+updated: 2026-12-01
 ---
 
 # 統合コードレビュースキル
@@ -287,6 +287,7 @@ Round 1 の一致した指摘、Round 2 の裁定結果、横断ゲートで得�
 
 | バージョン | 日付       | 変更内容                                                                                  |
 | ---------- | ---------- | ----------------------------------------------------------------------------------------- |
+| v3.4.1 | 2026-12-01 | agents/code-checklist-13.md・agents/codex-reviewer.md・reference.md の Codex の起動例・記載例のモデルを GPT-6.1-Sol から GPT-6.2-Sol へ（effort は xhigh のまま。codex-cli 0.162.1 では使えず、0.172.0 で実測）。テンプレート本体の改訂に追従 |
 | v3.4.0 | 2026-10-09 | 全レビュースキル共通の前提へ接続し、AI評価・機械検証・人間承認の境界と検証記録を明記 |
 | v3.3.6 | 2026-10-11 | `reference.md`・`agents/codex-reviewer.md` の Codex 起動例について Codex の実行モデルを GPT-6-Astra から GPT-6.1-Sol（xhigh）へ変更（codex-prompt-guideline.md の改訂に追従）。SKILL.md 本文の変更なし |
 | v3.3.5 | 2026-09-24 | 「3視点の起動方法」節の分割条件を MCP（Tier 2）に限定。CLI（Tier 1）はタイムアウト由来の強制分割をせず論理単位で投げ、出力のファイル回収と実行時間・出力・変更範囲の上限を置く形へ改め、ai-cli-execution（SKILL.md のフロー・reference.md §5・§6）と揃えた。判定単位（1ページ / 1機能）とレビュー回数は経路によらず不変と明記 |
