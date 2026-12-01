@@ -5,7 +5,7 @@ description: |
   Mermaid の図を含む技術仕様書・実装の解説・調査の報告を、図つきの資料にして残す・渡すときに使う。チャットで説明するだけの依頼には使わない。「技術の資料を PDF に」「MD を HTML と PDF に」「MD → HTML → PDF」「図つきの解説資料」「実装の解説資料」「技術仕様書を PDF に」「Mermaid の図つき PDF」で発動。経営層向けのプレゼン用 HTML は html-spec-generator を使う。
 allowed-tools: Read, Write, Edit, Bash, Glob, Grep, Agent
 execution_type: hybrid
-version: 1.1.0
+version: 1.1.1
 updated: 2026-12-01
 ---
 

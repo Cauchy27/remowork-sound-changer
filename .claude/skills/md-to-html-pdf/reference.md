@@ -32,7 +32,7 @@ python3 -I "$S/scripts/build.py" INPUT.md --title "資料の名前" \
 
 | スクリプト | 中身と終了コード |
 |---|---|
-| `check_diagrams.py INPUT.md` | 図の文法だけを見る。見つけ方は pandoc に合わせている（``` と ~~~ の囲み、情報の文字列の最初の語が `mermaid`）。0 = 誤りなし、1 = 誤りのある図がある（何枚目・何行目かを出す）、2 = 調べられなかった |
+| `check_diagrams.py INPUT.md [--list]` | 図の文法だけを見る。図は build.py と同じく pandoc で読んで見つける（引用・箇条書きの中の図も含む）。言語名が小文字の `mermaid` の囲みだけが図で、`Mermaid` のように大文字を含むものと、生の HTML で書いた図（`<pre class="mermaid">`・`<div class="mermaid">` など、class に mermaid を含むタグ）は誤りとして知らせ、Chrome を使う前に 1 で止まる。`--list` は文法を見ずに、見つけた図の行だけを出す（Chrome・ネットを使わない）。0 = 誤りなし、1 = 誤りのある図・図の書き方の誤りがある（何枚目・何行目かを出す）、2 = 調べられなかった（pandoc が無いときも） |
 | `measure_diagrams.py OUTPUT.html` | 0 = 気になる図なし、1 = PDF での縮みの割合が 0.6 より小さい図がある、2 = 測れなかった |
 
 文法は通っても描くときに失敗する図は、`check_diagrams.py` では見つからない。`build.py` が 1 で止まって知らせる。
@@ -54,6 +54,8 @@ python3 -I "$S/scripts/build.py" INPUT.md --title "資料の名前" \
 - 「〜のため」と理由を書くのは、コード・コメント・仕様書に理由が書いてあるときだけ。無いときは「こうしておくと〜」と、起きることだけを書く。
 - 画像は資料のそばのフォルダに置き、相対パスで書く（`![説明](images/画面.png)`）。build.py が HTML に埋め込むので、`--out-dir` で別の場所に出しても欠けない。外の URL の画像は使えない（ダウンロードして置く）。使える形式は png・jpg・gif・svg・webp。
 - `<script>`・`<iframe>`・`<object>`・`<embed>`・イベントの属性（`onclick=` など）・`javascript:` のリンクは書かない（build.py が止める）。
+- ほかのファイルや外から読み込む書き方（`<img>` 以外の `src`・`srcset`・`poster`、`style` や `<style>` の `url(…)`・`@import`、`<link>`（data: でも）・`<base>` の `href`、`<meta http-equiv="refresh">` など）は書かない（build.py が止める。図のラベルの中も、図を描いた後に確かめる）。CSS は細かく読まずに疑わしいものを止めるので、`style`・`<style>` の中の `\`（エスケープ）・`@import`・画像関数（`image-set()`・`cross-fade()` など）と、文字列や注釈の中も含めた data: と `#` 以外の `url(…)` は止まる。HTML に埋め込めるのは、資料のそばに置いた画像を `![説明](パス)` か `<img src>` で書いたものだけ。リンク（`[説明](https://…)`・`<a href>`）はよい。
+- 図は小文字の ` ```mermaid ` の囲みで書く（`Mermaid` や、生の HTML で書いた `<pre class="mermaid">`・`<div class="mermaid">` は図にならず、check_diagrams.py・build.py とも止める）。`<!--diagram-scripts-->` は図を描く仕組みの印なので、資料に書かない（build.py が止める）。
 - HTML のコメント（`<!-- -->`）は出力から落とされる。
 - 技術仕様書の章立ては `{S}/assets/tech-spec-template.md`。最初に「ひとことで言うと」と全体の図、最後に「残っていること・食い違い」を置くと、読み手が全体をつかみやすい。
 
@@ -151,7 +153,8 @@ if [ "${n:-0}" -eq 1 ] && [ "$(printf '%s\n' "$labels" | grep -c .)" -eq 1 ]; th
 ```
 
 - `make_polish_prompt.py` は `.claude/docs/plain-terms.md` が見つからないと 2 で止まる（決まり抜きで進めるときだけ `--allow-no-terms`）。
-- `compare_polish.py` が見比べるのは、囲みのコードのブロック（図を含む）・バッククォートの部分・数字（符号と順番まで）・見出し・表（表ごとの行と列の数）。どれかが違えば 1 を返すので、直した版を使わない。数字の順番が動いただけで、読んで問題が無ければ `--allow-number-order` で通す。入力の誤りは 2。
+- `compare_polish.py` は前と後を build.py と同じく pandoc で読み、囲みのコードのブロック（図を含む。引用・箇条書きの中も）・バッククォートの部分（二重のバッククォートも。順番まで）・数字（符号と順番まで）・見出し（段と文言）・表（行頭に縦棒が無い書き方も含め、表ごとの行の数と、各行のセルの数・中身のあるセルの数）・番号付きの箇条書き（始まりの番号と項目の数）・リンク先と画像のパス（生の HTML の `href`・`src` なども）を見比べる。どれかが違うか、推敲した本文が空なら 1 を返すので、直した版を使わない。順番が動いただけで、読んで問題が無ければ `--allow-number-order`・`--allow-code-order` で通す。入力・環境の誤り（pandoc が無いなど）は 2。
+- バッククォートの部分のまわり（同じ文の中の前後）の語が変わった所（「有効にする `enable`」が「無効にする `enable`」になった、など）は、止めずに「コードのまわりで語が変わった所」として一覧に出る。順番が動いたコードも、並びで対応づけて見る。0 でも必ず読む。
 - 0 でも、表示された差分を読み、言い切りの強さ・条件・済んだことと予定が変わっていないかを確かめる。
 - agy の「確かめたい点」に挙がった語は、0 章の「この資料での呼び方」で説明するか、言い換える。
 - よければ、`$W/polished.md` に本文がある（空白だけでない）ことを確かめてから `資料.md` に置き換え、SKILL.md の手順 3 から作り直す。終わったら `$W` を消す。
@@ -169,6 +172,7 @@ if [ "${n:-0}" -eq 1 ] && [ "$(printf '%s\n' "$labels" | grep -c .)" -eq 1 ]; th
 見た目を変えるとき：
 
 - スキルの中の `assets/template.html` を直すと、配布（deploy-skill.py の `--apply`）のときに配布元の版で上書きされる。リポジトリだけの見た目にしたいときは、写しをスキルのフォルダの外（例：`.claude/docs/md-to-html-pdf-template.html`）に置き、`--template` で渡す。
+- テンプレートも、ほかのファイルや外から何も読み込まない形にする（外のフォントの `<link>` などは build.py が止める。図を描くための Mermaid の読み込みだけは `<!--diagram-scripts-->` の印の中に置き、出力から消える）。
 - 色は `:root` の変数、図の見た目は `mermaid.initialize` の設定で決まる。図に色を付けない決まりにしているのは、ここだけで見た目をそろえるため。
 - 余白（`@page`）や図の高さの上限（`.mermaid svg` の `max-height`）を変えたら、`measure_diagrams.py` の `CONTENT_WIDTH`・`MAX_HEIGHT` も合わせて直す。
 - 変えたら `assets/diagram-patterns.md` と `assets/tech-spec-template.md` を作り直して見比べる。
@@ -182,6 +186,10 @@ if [ "${n:-0}" -eq 1 ] && [ "$(printf '%s\n' "$labels" | grep -c .)" -eq 1 ]; th
 | 「図を描けませんでした: 応答なし」 | ネットにつながらない（Mermaid を読めない）・Chrome が起動できない。`--keep-temp` で途中の HTML を残して開いてみる |
 | 「図を描けませんでした: error:…」 | 図の文法・描画の失敗。`check_diagrams.py` で何枚目かを見る。文法が通るなら、その図を小さく分けて試す |
 | 「外の画像は使えません」「画像が見つかりません」 | 画像をダウンロードして資料のそばに置き、相対パスで書く（2 章） |
+| 「資料に、ほかのファイルや外から読み込む書き方があります」 | 画像は資料のそばに置いて `![説明](パス)` か `<img src>` に書き換える。動画・CSS の背景画像・別の CSS は HTML に埋め込めないので使わない（PDF に要る絵は静止画にして `![説明](パス)` で入れる）。図のラベルの画像も同じ。`--template` で渡したテンプレートの中も確かめる（2 章・6 章） |
+| 「図の言語名に大文字があります」 | 図の囲みを ` ```mermaid `（小文字）にする |
+| 「生の HTML で書いた図（class に mermaid を含むタグ）が…」「図の数が合いません」 | 図を ` ```mermaid ` の囲みで書き直す。`check_diagrams.py --list` で図の場所を確かめる |
+| 「資料に <!--diagram-scripts--> か <!--/diagram-scripts--> の印があります」 | その印を資料から消す（図を描く仕組みが使う印のため） |
 | 「資料に使えない HTML があります」 | `<script>` などを MD から消す（2 章） |
 | 「Chrome の出力が途中で切れました」 | Chrome の書き出しがまれに途中で切れる。build.py は 3 回まで取り直す。それでも出るなら、もう一度流す。`measure_diagrams.py` も、`</body>` まで無い（途中で切れた）HTML は測らずに 2 で止まるので、build.py で作り直す |
 | 「… 秒たっても終わらなかった」 | Chrome・pandoc が止まった。もう一度流す。続くなら Chrome を終わらせてから |

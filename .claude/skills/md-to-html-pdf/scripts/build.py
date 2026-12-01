@@ -3,7 +3,8 @@
 
 流れ:
   1. pandoc で Markdown を HTML にする（assets/template.html、または --template で渡したもの）
-  2. 画像を data URI にして埋め込む（資料からの相対パスのものだけ。外の URL の画像は止める）
+  2. 画像を data URI にして埋め込む（資料からの相対パスの <img> だけ。外の URL の画像と、ほかのファイルや
+     外から読み込む書き方（<img> 以外の src・srcset・poster、<link>、CSS の url()・@import・画像関数など）は止める）
   3. ヘッドレスの Chrome で開き、Mermaid に図を SVG として描かせ、描き終わった DOM を取り出す
   4. 図を描くためのスクリプトと HTML のコメントを取り除き、外から何も読み込まない HTML にする
   5. その HTML を Chrome で A4 の PDF に印刷する
@@ -24,6 +25,7 @@ from __future__ import annotations
 import argparse
 import base64
 import html as htmllib
+import json
 import os
 import re
 import shutil
@@ -31,6 +33,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.parse
+from html.parser import HTMLParser
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -46,9 +49,27 @@ DUMP_ATTEMPTS = 3
 PANDOC_TIMEOUT = 120
 SCRIPTS_BLOCK = re.compile(r"<!--diagram-scripts-->.*?<!--/diagram-scripts-->\s*", re.S)
 UNSAFE = re.compile(r"<(script|iframe|object|embed)\b|\s(href|src)\s*=\s*[\"']?\s*javascript:|<[^>]+\son[a-z]+\s*=", re.I)
-IMG_SRC = re.compile(r'(<img\b[^>]*?\ssrc=")([^"]*)(")', re.I)
+# <img> の src は引用符ごとに読む（前の属性の値の中の > で途切れないように）
+IMG_SRC = re.compile(r"""(<img\b(?:[^>"']|"[^"]*"|'[^']*')*?\ssrc\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""", re.I)
+# 読み込みを起こす属性。href と xlink:href は、読み込むタグのものだけ（<a> のリンクは読み込まない）
+LOAD_ATTRS = {"src", "poster", "background", "data"}
+SRCSET_ATTRS = {"srcset", "imagesrcset"}
+HREF_LOAD_TAGS = {"link", "image", "use", "base", "feimage"}
+UNSAFE_TAGS = {"script", "iframe", "object", "embed"}
+URL_ATTRS = {"href", "src", "xlink:href", "action", "formaction", "data", "poster", "background"}
+# CSS は細かく読まず、疑わしいものは止める（文字列や注釈の中も含めて、小文字にした 1 本の文字列で見る）
+CSS_IMAGE_FUNC = re.compile(r"(?<![\w-])(?:-[a-z]+-)?(?:image-set|image|cross-fade|element)\(")
+CSS_SPACE = " \t\n\r\f"  # CSS の決まりの空白（改行しない空白・全角の空白は含めない）
+URL_STRIP = "".join(chr(c) for c in range(0x21))  # URL の前後で外す文字（制御文字と空白。改行しない空白は外さない）
+HTML_SPACE = " \t\n\r\f"  # HTML の決まりの空白（srcset を分けるとき）
+MARK_OPEN, MARK_CLOSE = "<!--diagram-scripts-->", "<!--/diagram-scripts-->"
 MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
         ".svg": "image/svg+xml", ".webp": "image/webp"}
+
+
+LOAD_MESSAGE = ("資料に、ほかのファイルや外から読み込む書き方があります（{hit}）。"
+                "HTML に埋め込めるのは、資料のそばに置いた画像を ![説明](パス) か <img src> で書いたものだけです。"
+                "図のラベルや --template で渡したテンプレートの中も確かめてください。")
 
 
 class BuildError(Exception):
@@ -99,8 +120,8 @@ def embed_images(doc: str, base: Path) -> tuple[str, int]:
 
     def repl(m: re.Match) -> str:
         nonlocal count
-        src = htmllib.unescape(m.group(2))
-        if src.startswith("data:"):
+        src = htmllib.unescape(next(v for v in m.group(2, 3, 4) if v is not None)).strip()
+        if src.lower().startswith("data:"):
             return m.group(0)
         if re.match(r"^([a-z][a-z0-9+.-]*:|//)", src, re.I):
             raise BuildError(f"外の画像は使えません: {src}\n画像は資料のそばに置き、相対パスで書いてください。")
@@ -112,9 +133,202 @@ def embed_images(doc: str, base: Path) -> tuple[str, int]:
             raise BuildError(f"この形式の画像は埋め込めません: {src}（使えるのは {', '.join(sorted(MIME))}）")
         count += 1
         data = base64.b64encode(path.read_bytes()).decode("ascii")
-        return f"{m.group(1)}data:{mime};base64,{data}{m.group(3)}"
+        return f'{m.group(1)}"data:{mime};base64,{data}"'
 
     return IMG_SRC.sub(repl, doc), count
+
+
+class TagReader(HTMLParser):
+    """HTML の開始タグと属性、<style> の中身を集める（属性の値は文字参照を展開済み。コメントの中は読まない）。"""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.tags: list[tuple[str, list[tuple[str, str]]]] = []
+        self.styles: list[str] = []
+        self._in_style = False
+
+    def handle_starttag(self, tag: str, attrs: list) -> None:
+        self.tags.append((tag, [(n, v or "") for n, v in attrs]))
+        if tag == "style":
+            self._in_style = True
+            self.styles.append("")
+
+    def handle_startendtag(self, tag: str, attrs: list) -> None:
+        self.tags.append((tag, [(n, v or "") for n, v in attrs]))
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "style":
+            self._in_style = False
+
+    def handle_data(self, data: str) -> None:
+        if self._in_style:
+            self.styles[-1] += data
+
+
+def read_tags(doc: str) -> TagReader:
+    r = TagReader()
+    r.feed(doc)
+    r.close()
+    return r
+
+
+def unsafe_html(doc: str) -> str | None:
+    """<script> などのタグ、on で始まるイベントの属性、javascript: の URL を探す。"""
+    for tag, attrs in read_tags(doc).tags:
+        if tag in UNSAFE_TAGS:
+            return f"<{tag}>"
+        if tag == "meta" and any(n == "http-equiv" and v.strip().lower() == "refresh" for n, v in attrs):
+            return "<meta http-equiv=refresh>"
+        for name, val in attrs:
+            if name.startswith("on"):
+                return f"<{tag} {name}=…>"
+            if name in URL_ATTRS and re.sub(r"[\x00-\x20]", "", val).lower().startswith("javascript:"):
+                return f"<{tag} {name}=javascript:…>"
+    return None
+
+
+def srcset_urls(value: str) -> list[str]:
+    """srcset の候補の URL を、HTML の決まりどおりに取り出す（data: の中のカンマで分けない）。"""
+    urls, i, n = [], 0, len(value)
+    while i < n:
+        while i < n and (value[i] in HTML_SPACE or value[i] == ","):
+            i += 1
+        if i >= n:
+            break
+        j = i
+        while j < n and value[j] not in HTML_SPACE:
+            j += 1
+        url = value[i:j]
+        if url.endswith(","):
+            urls.append(url.rstrip(","))
+            i = j
+            continue
+        urls.append(url)
+        depth = 0
+        while j < n:
+            if value[j] == "(":
+                depth += 1
+            elif value[j] == ")":
+                depth = max(0, depth - 1)
+            elif value[j] == "," and depth == 0:
+                j += 1
+                break
+            j += 1
+        i = j
+    return urls
+
+
+def loads_file(url: str) -> bool:
+    """読み込みを起こす値か。data: と、同じ文書の中を指す # は読み込まない。外の URL も相対パスも読み込む。"""
+    u = re.sub(r"[\t\r\n]", "", url).strip(URL_STRIP).replace("\\", "/")
+    return bool(u) and not u.startswith("#") and not u.lower().startswith("data:")
+
+
+def css_urls(low: str) -> list[str]:
+    """url( が出てくるたびに、その中身を 1 つずつ取り出す（前の url( の中身に次の url( が含まれても数え落とさない）。"""
+    out, start = [], 0
+    while True:
+        i = low.find("url(", start)
+        if i < 0:
+            return out
+        j = i + 4
+        while j < len(low) and low[j] in CSS_SPACE:
+            j += 1
+        if j < len(low) and low[j] in "\"'":
+            k = low.find(low[j], j + 1)
+            out.append(low[j + 1:k if k >= 0 else len(low)])
+        else:
+            k = j
+            while k < len(low) and low[k] != ")" and low[k] not in CSS_SPACE:
+                k += 1
+            out.append(low[j:k])
+        start = i + 4
+
+
+def _css_load(low: str) -> str | None:
+    if "\\" in low:
+        return "CSS のエスケープ（\\）"
+    if "@import" in low:
+        return "@import"
+    m = CSS_IMAGE_FUNC.search(low)
+    if m:
+        return f"CSS の画像関数 {m.group(0)}…）"
+    for u in css_urls(low):
+        if loads_file(u):
+            return f"url({u[:60]})"
+    return None
+
+
+def css_load(css: str) -> str | None:
+    """CSS の読み込みを、疑わしいものは止める側で確かめる。エスケープ（\\）・@import・画像関数（image-set など）は
+    それだけで止め、url() は data: と # 以外を止める。小文字にした 1 本の文字列だけを見て、注釈や文字列の中も含める。
+    SVG の中の <style> はブラウザが文字参照を展開するので、展開した形でも確かめる。"""
+    for text in (css, htmllib.unescape(css)):
+        hit = _css_load(text.lower())
+        if hit:
+            return hit
+    return None
+
+
+def file_load(doc: str) -> str | None:
+    """ほかのファイルや外の URL を読み込む書き方（<img> 以外の src・srcset・poster、CSS の url() など）を探す。
+    <img src> は埋め込んだ後に呼ぶので、残っているものはすべて止める対象になる。"""
+    reader = read_tags(doc)
+    for tag, attrs in reader.tags:
+        for name, val in attrs:
+            if name == "style":
+                hit = css_load(val)
+                if hit:
+                    return f"<{tag} style=… {hit}>"
+            elif name in SRCSET_ATTRS:
+                for u in srcset_urls(val):
+                    if loads_file(u):
+                        return f"<{tag} {name}={u[:60]}>"
+            elif tag == "link" and name == "href" and val.strip(URL_STRIP):
+                return f"<link href={val[:60]}>"  # <link> は data: の CSS でも、さらに別のものを読み込めるので止める
+            elif name in LOAD_ATTRS or (name in ("href", "xlink:href") and tag in HREF_LOAD_TAGS):
+                if loads_file(val):
+                    return f"<{tag} {name}={val[:60]}>"
+    for css in reader.styles:
+        hit = css_load(css)
+        if hit:
+            return f"<style> {hit}"
+    return None
+
+
+def raw_diagram(html: str) -> bool:
+    """生の HTML に、class に mermaid を含むタグ（<pre>・<div> など。大文字も）があるか。"""
+    return any(n == "class" and any(c.lower() == "mermaid" for c in v.split())
+               for _, attrs in read_tags(html).tags for n, v in attrs)
+
+
+def diagram_blocks(src: Path, pandoc: str) -> tuple[int, list[str], int]:
+    """pandoc（gfm）で読んだ図の数・大文字を含む言語名・生の HTML の <pre class="mermaid"> の数を返す
+    （check_diagrams.py と同じ見つけ方）。"""
+    out = run([pandoc, str(src), "-f", "gfm", "-t", "json"], PANDOC_TIMEOUT)
+    count, misnamed, raw = 0, [], 0
+
+    def walk(x: object) -> None:
+        nonlocal count, raw
+        if isinstance(x, dict):
+            if x.get("t") == "CodeBlock":
+                classes = x["c"][0][1]
+                lang = classes[0] if classes else ""
+                if lang == "mermaid":
+                    count += 1
+                elif lang.lower() == "mermaid":
+                    misnamed.append(lang)
+            elif x.get("t") in ("RawBlock", "RawInline") and x["c"][0] in ("html", "html5") \
+                    and raw_diagram(x["c"][1]):
+                raw += 1
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+
+    walk(json.loads(out))
+    return count, misnamed, raw
 
 
 def build(a: argparse.Namespace) -> None:
@@ -143,17 +357,34 @@ def build(a: argparse.Namespace) -> None:
         run(cmd, PANDOC_TIMEOUT)
 
         doc = raw.read_text(encoding="utf-8")
-        if "<!--diagram-scripts-->" not in doc:
+        if MARK_OPEN not in doc:
             raise BuildError("テンプレートに <!--diagram-scripts--> の印がありません。", 2)
+        if doc.count(MARK_OPEN) != 1 or doc.count(MARK_CLOSE) != 1:
+            raise BuildError("資料に <!--diagram-scripts--> か <!--/diagram-scripts--> の印があります。"
+                             "これは図を描く仕組みの印なので、資料には書かないでください。")
         body = SCRIPTS_BLOCK.sub("", doc)
         bad = UNSAFE.search(body)
-        if bad:
-            raise BuildError(f"資料に使えない HTML があります（{bad.group(0)[:40]}…）。"
+        hit = bad.group(0)[:40] if bad else unsafe_html(body)
+        if hit:
+            raise BuildError(f"資料に使えない HTML があります（{hit}…）。"
                              "<script>・<iframe>・イベントの属性・javascript: は書かないでください。")
+        n_expected, misnamed, raw_diagrams = diagram_blocks(src, pandoc)
+        if misnamed:
+            raise BuildError(f"図の言語名に大文字があります（{misnamed[0]} が {len(misnamed)} 個）。"
+                             "図にするには小文字の mermaid にしてください。")
+        if raw_diagrams:
+            raise BuildError(f"生の HTML で書いた図（class に mermaid を含むタグ）が {raw_diagrams} 個あります。"
+                             "図は ```mermaid の囲みで書いてください。")
         # pandoc は ```mermaid を <pre class="mermaid"><code>…</code></pre> にする。Mermaid は <pre class="mermaid"> の中身を読む
         doc = re.sub(r'<pre class="mermaid"><code>(.*?)</code></pre>', r'<pre class="mermaid">\1</pre>', doc, flags=re.S)
-        n_diagrams = doc.count('<pre class="mermaid">')
+        n_diagrams = re.sub(r"<!--.*?-->", "", doc, flags=re.S).count('<pre class="mermaid">')  # コメントの中は数えない
+        if n_diagrams != n_expected:
+            raise BuildError(f"図の数が合いません（囲み {n_expected} 枚・HTML {n_diagrams} 枚）。"
+                             "check_diagrams.py --list で図の場所を確かめてください。")
         doc, n_images = embed_images(doc, src.parent)
+        hit = file_load(SCRIPTS_BLOCK.sub("", doc))
+        if hit:
+            raise BuildError(LOAD_MESSAGE.format(hit=hit))
         raw.write_text(doc, encoding="utf-8")
 
         profile = tmp / "profile"
@@ -174,6 +405,9 @@ def build(a: argparse.Namespace) -> None:
             html = doc
         html = SCRIPTS_BLOCK.sub("", html).replace(' data-mermaid="done"', "")
         html = re.sub(r"<!--.*?-->\s*", "", html, flags=re.S)
+        hit = file_load(html)  # 図を描いた後（図のラベルの画像など）も確かめる
+        if hit:
+            raise BuildError(LOAD_MESSAGE.format(hit=hit))
 
         out_dir.mkdir(parents=True, exist_ok=True)
         out_html = out_dir / f"{name}.html"
